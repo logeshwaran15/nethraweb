@@ -315,7 +315,7 @@ export function AdminLayout({
                     setNotifOpen((v) => !v);
                     setProfileOpen(false);
                   }}
-                  className="relative grid h-9 w-9 place-items-center rounded-xl border border-border"
+                  className="relative grid h-9 w-9 place-items-center rounded-xl border border-amber-400 bg-amber-100 text-amber-700 hover:bg-amber-200"
                 >
                   <Bell className="h-4 w-4" />
                   {notifications.length > 0 && (
