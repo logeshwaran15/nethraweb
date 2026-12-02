@@ -312,6 +312,7 @@ export function ShopProvider({ children }: { children: ReactNode }) {
               ProductImagePath: line.product.image,
               Qty: line.qty,
               Price: line.product.price,
+              VariantLabel: line.product.variantLabel ?? null,
             }),
           ),
         );
