@@ -453,26 +453,41 @@ export function BottomNav() {
   const { count } = useShop();
 
   return (
-    <nav className="fixed inset-x-0 bottom-0 z-30 mx-auto w-full max-w-[480px] border-t border-border bg-card/95 backdrop-blur md:hidden">
-      <ul className="grid grid-cols-5">
+    <nav
+      aria-label="Main"
+      className="fixed inset-x-0 bottom-0 z-30 mx-auto w-full max-w-[480px] px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] md:hidden"
+    >
+      <ul className="grid grid-cols-5 items-end rounded-[22px] border border-primary/15 bg-card/95 px-1 shadow-[0_8px_28px_-6px_rgba(123,20,38,0.35)] backdrop-blur">
         {navItems.map(({ to, label, icon: Icon }) => {
           const active = to === "/" ? pathname === "/" : pathname.startsWith(to);
+          const isCart = to === "/cart";
           return (
             <li key={to}>
               <Link
                 to={to}
-                className={`relative flex flex-col items-center gap-1 py-2.5 text-[10px] font-medium ${
-                  active ? "text-primary" : "text-muted-foreground"
+                aria-current={active ? "page" : undefined}
+                className={`flex flex-col items-center gap-0.5 py-1.5 text-[11px] transition-transform active:scale-90 ${
+                  active ? "font-bold text-primary" : "font-medium text-muted-foreground"
                 }`}
               >
-                <span
-                  className={`grid h-8 w-8 place-items-center rounded-full transition-colors ${
-                    active ? "bg-accent" : ""
-                  }`}
-                >
-                  <Icon className="h-[18px] w-[18px]" />
-                  {to === "/cart" && <Badge n={count} />}
-                </span>
+                {isCart ? (
+                  <span
+                    className={`gradient-maroon relative -mt-7 grid h-14 w-14 place-items-center rounded-full text-primary-foreground shadow-[0_6px_16px_-4px_rgba(123,20,38,0.6)] ring-4 ring-card ${
+                      active ? "outline-2 outline-offset-4 outline-gold" : ""
+                    }`}
+                  >
+                    <Icon className="h-6 w-6" />
+                    <Badge n={count} />
+                  </span>
+                ) : (
+                  <span
+                    className={`grid h-8 w-12 place-items-center rounded-full transition-colors duration-300 ${
+                      active ? "gradient-maroon text-primary-foreground" : ""
+                    }`}
+                  >
+                    <Icon className="h-5 w-5" />
+                  </span>
+                )}
                 {label}
               </Link>
             </li>
@@ -641,8 +656,7 @@ function Footer() {
         <Link to="/terms" className="font-semibold hover:text-primary">
           Terms &amp; Conditions
         </Link>
-        <span className="mx-2">|</span>
-        © 2026 Nethra&apos;s. All rights reserved.
+        <span className="mx-2">|</span>© 2026 Nethra&apos;s. All rights reserved.
       </div>
     </footer>
   );
