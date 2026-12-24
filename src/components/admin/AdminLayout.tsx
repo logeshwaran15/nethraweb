@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import sidebarBg from "@/assets/admin-sidebar-bg.png";
 import logo from "@/assets/newlogo.jpeg";
 import {
+  CalendarCheck,
   LayoutDashboard,
   Package,
   Tags,
@@ -26,9 +27,11 @@ import {
 import { relativeTime, useAdminNotifications } from "@/lib/admin-notifications";
 import { useAdmin } from "@/lib/admin-store";
 import { apiGet } from "@/lib/api";
+import { useOrderAlerts } from "@/lib/order-alerts";
 
 const nav = [
   { to: "/admin", label: "Dashboard", icon: LayoutDashboard, exact: true },
+  { to: "/admin/today-orders", label: "Today's Orders", icon: CalendarCheck, exact: false },
   { to: "/admin/orders", label: "Orders", icon: ShoppingBag, exact: false },
   {
     to: "/admin/products",
@@ -83,6 +86,7 @@ export function AdminLayout({
   const profileRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLDivElement>(null);
   const { pathname } = useLocation();
+  const todayOrderCount = useOrderAlerts();
   const navigate = useNavigate();
   const { notifications, loading: notifLoading } = useAdminNotifications();
   const { products, categories, customers, coupons } = useAdmin();
@@ -181,6 +185,11 @@ export function AdminLayout({
           >
             <item.icon className="h-4 w-4" />
             {item.label}
+            {item.to === "/admin/today-orders" && todayOrderCount > 0 && (
+              <span className="ml-auto grid h-5 min-w-5 place-items-center rounded-full bg-amber-400 px-1 text-[11px] font-bold text-black">
+                {todayOrderCount}
+              </span>
+            )}
           </Link>
         );
       })}

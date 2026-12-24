@@ -124,7 +124,8 @@ export default function App() {
               <Route path="customers" element={<AdminCustomersPage />} />
               <Route path="delivery" element={<AdminDeliveryPage />} />
               <Route path="inventory" element={<AdminInventoryPage />} />
-              <Route path="orders" element={<AdminOrdersPage />} />
+              <Route path="orders" element={<AdminOrdersPage key="all" />} />
+              <Route path="today-orders" element={<AdminOrdersPage key="today" todayOnly />} />
               <Route path="products" element={<AdminProductsPage />} />
               <Route path="reports" element={<AdminReportsPage />} />
               <Route path="settings" element={<AdminSettingsPage />} />

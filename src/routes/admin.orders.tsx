@@ -3,6 +3,10 @@ import { useSearchQuery } from "@/components/admin/useSearchQuery";
 import { PageSizeSelect } from "@/components/admin/PageSizeSelect";
 import {
   CalendarCheck,
+  Check,
+  Copy,
+  Download,
+  Printer,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -25,9 +29,20 @@ import { apiGet, apiPut, fileUrl, uploadCourierBill } from "@/lib/api";
 import { showToast } from "@/lib/toast";
 import { confirmAction } from "@/lib/confirm";
 import { inr } from "@/lib/mock-data";
+import { WhatsAppIcon } from "@/components/shop/WhatsAppIcon";
+import { NEW_ORDER_EVENT } from "@/lib/order-alerts";
+import { exportOrders, printOrders, statusMessage, whatsappUrl } from "@/lib/order-tools";
 
 const statuses = ["All", "Processing", "Shipped", "Delivered", "Cancelled"] as const;
 type OrderStatus = Exclude<(typeof statuses)[number], "All">;
+// left edge of each order card shows its status at a glance
+const statusEdge: Record<OrderStatus, string> = {
+  Processing: "border-l-amber-500",
+  Shipped: "border-l-blue-600",
+  Delivered: "border-l-emerald-600",
+  Cancelled: "border-l-red-600",
+};
+
 const editableStatuses: OrderStatus[] = ["Processing", "Shipped", "Delivered", "Cancelled"];
 
 const statusStyles: Record<OrderStatus, string> = {
@@ -39,6 +54,7 @@ const statusStyles: Record<OrderStatus, string> = {
 
 type OrderRow = {
   Orderkey: string;
+  UserKeyRef: string | null;
   OrderNumber: string;
   Status: OrderStatus;
   PaymentMethod: string;
@@ -63,8 +79,52 @@ type OrderItemRow = {
   Price: string | number;
 };
 
-export default function AdminOrders() {
-  const [orders, setOrders] = useState<OrderRow[]>([]);
+/** Small copy button that shows a tick for a moment after copying. */
+function CopyButton({ text, label }: { text: string; label: string }) {
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 2000);
+    return () => clearTimeout(timer);
+  }, [copied]);
+
+  return (
+    <button
+      type="button"
+      aria-label={copied ? "Copied" : label}
+      title={copied ? "Copied" : label}
+      // keep the click from opening or closing the order card
+      onClick={(e) => {
+        e.stopPropagation();
+        navigator.clipboard
+          .writeText(text)
+          .then(() => setCopied(true))
+          .catch(() => showToast("Couldn't copy", "error"));
+      }}
+      onKeyDown={(e) => e.stopPropagation()}
+      className={`grid h-6 w-6 shrink-0 place-items-center rounded-[3px] border ${
+        copied
+          ? "border-emerald-600 bg-emerald-600 text-white"
+          : "border-border text-muted-foreground hover:bg-accent"
+      }`}
+    >
+      {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+    </button>
+  );
+}
+
+export default function AdminOrders({ todayOnly = false }: { todayOnly?: boolean }) {
+  const [allOrders, setOrders] = useState<OrderRow[]>([]);
+  const orders = useMemo(
+    () =>
+      todayOnly
+        ? allOrders.filter(
+            (o) => new Date(o.CreatedOn).toDateString() === new Date().toDateString(),
+          )
+        : allOrders,
+    [allOrders, todayOnly],
+  );
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useSearchQuery();
   const [status, setStatus] = useState<(typeof statuses)[number]>("All");
@@ -107,19 +167,31 @@ export default function AdminOrders() {
 
   useEffect(loadOrders, []);
 
+  // reload quietly when the layout spots a new order
+  useEffect(() => {
+    const reload = () => {
+      apiGet<OrderRow[]>("/api/orders.php")
+        .then(setOrders)
+        .catch(() => {});
+    };
+    window.addEventListener(NEW_ORDER_EVENT, reload);
+    return () => window.removeEventListener(NEW_ORDER_EVENT, reload);
+  }, []);
+
+  // orders only carry the customer's key, so look emails up from the user list
+  const [emails, setEmails] = useState<Record<string, string>>({});
+  useEffect(() => {
+    apiGet<{ Userkey: string; Email: string }[]>("/api/users.php")
+      .then((users) => setEmails(Object.fromEntries(users.map((u) => [u.Userkey, u.Email]))))
+      .catch(() => setEmails({}));
+  }, []);
+
   const todaysOrderCount = useMemo(() => {
     const today = new Date().toDateString();
     return orders.filter((o) => new Date(o.CreatedOn).toDateString() === today).length;
   }, [orders]);
 
   const isToday = (iso: string) => new Date(iso).toDateString() === new Date().toDateString();
-
-  const todayStr = (() => {
-    const d = new Date();
-    const pad = (n: number) => String(n).padStart(2, "0");
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-  })();
-  const todayFilterOn = dateFrom === todayStr && dateTo === todayStr;
 
   const todaysRevenue = useMemo(
     () =>
@@ -139,27 +211,17 @@ export default function AdminOrders() {
 
   const orderCards = [
     {
-      label: "Today's Orders",
-      value: String(todaysOrderCount),
+      label: todayOnly ? "Today's Orders" : "Total Orders",
+      value: String(todayOnly ? todaysOrderCount : orders.length),
       icon: CalendarCheck,
-      active: todayFilterOn,
+      active: false,
+      // shows every order again
       onClick: () => {
         setStatus("All");
-        if (todayFilterOn) {
-          setDateFrom("");
-          setDateTo("");
-        } else {
-          setDateFrom(todayStr);
-          setDateTo(todayStr);
-        }
+        setDateFrom("");
+        setDateTo("");
       },
-      tone: {
-        card: "border-primary/30 from-rose-50 to-white",
-        bar: "bg-primary",
-        text: "text-primary",
-        chip: "from-primary to-rose-700 text-white",
-        ring: "ring-primary",
-      },
+      color: "bg-[#7b1426]",
     },
     {
       label: "Today's Revenue",
@@ -167,13 +229,7 @@ export default function AdminOrders() {
       icon: IndianRupee,
       active: false,
       onClick: () => {},
-      tone: {
-        card: "border-emerald-200 from-emerald-50 to-white",
-        bar: "bg-emerald-500",
-        text: "text-emerald-700",
-        chip: "from-emerald-400 to-emerald-600 text-white",
-        ring: "ring-emerald-500",
-      },
+      color: "bg-emerald-700",
     },
     {
       label: "Processing",
@@ -181,13 +237,7 @@ export default function AdminOrders() {
       icon: Clock,
       active: status === "Processing",
       onClick: () => pickStatus("Processing"),
-      tone: {
-        card: "border-amber-200 from-amber-50 to-white",
-        bar: "bg-amber-500",
-        text: "text-amber-700",
-        chip: "from-amber-400 to-orange-500 text-white",
-        ring: "ring-amber-500",
-      },
+      color: "bg-amber-600",
     },
     {
       label: "Shipped",
@@ -195,13 +245,7 @@ export default function AdminOrders() {
       icon: Truck,
       active: status === "Shipped",
       onClick: () => pickStatus("Shipped"),
-      tone: {
-        card: "border-sky-200 from-sky-50 to-white",
-        bar: "bg-sky-500",
-        text: "text-sky-700",
-        chip: "from-sky-400 to-blue-600 text-white",
-        ring: "ring-sky-500",
-      },
+      color: "bg-blue-700",
     },
     {
       label: "Delivered",
@@ -209,13 +253,7 @@ export default function AdminOrders() {
       icon: PackageCheck,
       active: status === "Delivered",
       onClick: () => pickStatus("Delivered"),
-      tone: {
-        card: "border-violet-200 from-violet-50 to-white",
-        bar: "bg-violet-500",
-        text: "text-violet-700",
-        chip: "from-violet-400 to-purple-600 text-white",
-        ring: "ring-violet-500",
-      },
+      color: "bg-violet-700",
     },
     {
       label: "Cancelled",
@@ -223,13 +261,7 @@ export default function AdminOrders() {
       icon: XCircle,
       active: status === "Cancelled",
       onClick: () => pickStatus("Cancelled"),
-      tone: {
-        card: "border-red-200 from-red-50 to-white",
-        bar: "bg-red-500",
-        text: "text-red-700",
-        chip: "from-red-400 to-red-600 text-white",
-        ring: "ring-red-500",
-      },
+      color: "bg-red-600",
     },
   ];
 
@@ -264,6 +296,59 @@ export default function AdminOrders() {
     () => list.slice((page - 1) * pageSize, page * pageSize),
     [list, page, pageSize],
   );
+
+  // bulk actions only ever touch ticked orders that the current filters still show
+  const [ticked, setTicked] = useState<Set<string>>(new Set());
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const tickedOrders = list.filter((o) => ticked.has(o.Orderkey));
+  const allTicked = list.length > 0 && tickedOrders.length === list.length;
+
+  const toggleTick = (key: string) =>
+    setTicked((current) => {
+      const next = new Set(current);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
+
+  const bulkStatus = async (next: OrderStatus) => {
+    const targets = tickedOrders.filter((o) => o.Status !== next);
+    if (!targets.length) {
+      showToast(`Selected orders are already ${next}`, "error");
+      return;
+    }
+    const ok = await confirmAction({
+      title: "Update order status?",
+      message: `Mark ${targets.length} order${targets.length === 1 ? "" : "s"} as ${next}?`,
+      confirmText: "Update",
+    });
+    if (!ok) return;
+    setBulkBusy(true);
+    let failed = 0;
+    for (const order of targets) {
+      try {
+        const updated = await apiPut<OrderRow>(`/api/orders.php?key=${order.Orderkey}`, {
+          Status: next,
+        });
+        setOrders((all) => all.map((o) => (o.Orderkey === updated.Orderkey ? updated : o)));
+      } catch {
+        failed++;
+      }
+    }
+    setBulkBusy(false);
+    if (failed) showToast(`${failed} of ${targets.length} orders could not be updated`, "error");
+    else {
+      setTicked(new Set());
+      showToast(`${targets.length} marked ${next}`, "success");
+    }
+  };
+
+  const print = (kind: "slips" | "invoices", targets: OrderRow[]) => {
+    printOrders(kind, targets)
+      .then((opened) => {
+        if (!opened) showToast("Allow pop-ups for this site to print", "error");
+      })
+      .catch(() => showToast("Couldn't load the order details to print", "error"));
+  };
 
   const toggleOrder = (o: OrderRow) => {
     if (expandedKey === o.Orderkey) {
@@ -334,37 +419,23 @@ export default function AdminOrders() {
   };
 
   return (
-    <AdminLayout title="Orders" subtitle="Manage and track all customer orders.">
+    <AdminLayout
+      title={todayOnly ? "Today's Orders" : "Orders"}
+      subtitle={todayOnly ? "Orders placed today." : "Manage and track all customer orders."}
+    >
       <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
         {orderCards.map((c) => (
           <button
             key={c.label}
             type="button"
             onClick={c.onClick}
-            className={`group relative overflow-hidden rounded-2xl border-2 bg-gradient-to-br p-3 text-left shadow-sm transition hover:-translate-y-0.5 hover:shadow-md ${c.tone.card} ${
-              c.active ? `ring-2 ring-offset-1 ${c.tone.ring}` : ""
+            className={`relative overflow-hidden rounded-[3px] p-3 text-left text-white shadow-md transition hover:-translate-y-0.5 hover:shadow-lg ${c.color} ${
+              c.active ? "ring-4 ring-gold ring-offset-1" : ""
             }`}
           >
-            <span
-              className={`pointer-events-none absolute -right-4 -top-4 h-14 w-14 rounded-full opacity-20 ${c.tone.bar}`}
-            />
-            <div className="relative flex items-center gap-2.5">
-              <span
-                className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-gradient-to-br ${c.tone.chip}`}
-              >
-                <c.icon className="h-4 w-4" />
-              </span>
-              <div className="min-w-0">
-                <p
-                  className={`truncate text-[10px] font-bold uppercase tracking-wide ${c.tone.text}`}
-                >
-                  {c.label}
-                </p>
-                <p className="truncate font-sans text-2xl font-extrabold leading-tight text-[#2D2525]">
-                  {c.value}
-                </p>
-              </div>
-            </div>
+            <c.icon className="absolute right-3 top-3 h-5 w-5 opacity-70" />
+            <p className="truncate pr-7 text-xs font-bold uppercase tracking-wide">{c.label}</p>
+            <p className="truncate font-sans text-3xl font-extrabold leading-tight">{c.value}</p>
           </button>
         ))}
       </div>
@@ -376,13 +447,13 @@ export default function AdminOrders() {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search by order #..."
-            className="w-full rounded-xl border border-border bg-card py-2.5 pl-9 pr-3 text-sm outline-none focus:ring-2 focus:ring-ring/40"
+            className="w-full rounded-[3px] border border-border bg-card py-2.5 pl-9 pr-3 text-sm outline-none focus:ring-2 focus:ring-ring/40"
           />
         </div>
         <select
           value={status}
           onChange={(e) => setStatus(e.target.value as (typeof statuses)[number])}
-          className="rounded-xl border border-border bg-card px-3 py-2.5 text-sm outline-none"
+          className="rounded-[3px] border border-border bg-card px-3 py-2.5 text-sm outline-none"
         >
           {statuses.map((s) => (
             <option key={s} value={s}>
@@ -390,32 +461,98 @@ export default function AdminOrders() {
             </option>
           ))}
         </select>
-        <DateRangePicker
-          from={dateFrom}
-          to={dateTo}
-          onChange={(f, t) => {
-            setDateFrom(f);
-            setDateTo(t);
-          }}
-        />
+        {!todayOnly && (
+          <DateRangePicker
+            from={dateFrom}
+            to={dateTo}
+            onChange={(f, t) => {
+              setDateFrom(f);
+              setDateTo(t);
+            }}
+          />
+        )}
         <div className="flex shrink-0 items-center gap-2">
           <span className="text-caption text-muted-foreground">
             {list.length} order{list.length === 1 ? "" : "s"}
           </span>
           <button
+            type="button"
+            disabled={!list.length}
+            onClick={() =>
+              exportOrders(list, (o) => emails[(o as OrderRow).UserKeyRef ?? ""] ?? "")
+            }
+            className="flex h-9 items-center gap-1.5 rounded-[3px] bg-emerald-700 px-3 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-50"
+          >
+            <Download className="h-4 w-4" /> Excel
+          </button>
+          <button
             aria-label="Refresh orders"
             onClick={loadOrders}
-            className="grid h-9 w-9 place-items-center rounded-xl border border-border text-primary hover:bg-accent"
+            className="grid h-9 w-9 place-items-center rounded-[3px] border border-border text-primary hover:bg-accent"
           >
             <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
           </button>
         </div>
       </div>
 
+      {list.length > 0 && (
+        <div className="mt-4 flex flex-wrap items-center gap-2 rounded-[3px] border border-indigo-300 bg-indigo-50 px-3 py-2.5">
+          <label className="flex cursor-pointer items-center gap-2 text-sm font-bold text-indigo-900">
+            <input
+              type="checkbox"
+              checked={allTicked}
+              onChange={() =>
+                setTicked(allTicked ? new Set() : new Set(list.map((o) => o.Orderkey)))
+              }
+              className="h-5 w-5 accent-indigo-900"
+            />
+            {tickedOrders.length
+              ? `${tickedOrders.length} selected`
+              : `Select all (${list.length})`}
+          </label>
+          {tickedOrders.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
+              <select
+                value=""
+                disabled={bulkBusy}
+                aria-label="Change status of selected orders"
+                onChange={(e) => void bulkStatus(e.target.value as OrderStatus)}
+                className="h-9 rounded-[3px] border border-border bg-card px-2 text-sm font-semibold"
+              >
+                <option value="" disabled>
+                  {bulkBusy ? "Updating…" : "Change status to…"}
+                </option>
+                {editableStatuses.map((s) => (
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={() => print("slips", tickedOrders)}
+                className="flex h-9 items-center gap-1.5 rounded-[3px] bg-violet-700 px-3 text-xs font-bold text-white"
+              >
+                <Printer className="h-4 w-4" /> Packing slips
+              </button>
+              <button
+                type="button"
+                onClick={() => print("invoices", tickedOrders)}
+                className="flex h-9 items-center gap-1.5 rounded-[3px] bg-indigo-900 px-3 text-xs font-bold text-white"
+              >
+                <FileText className="h-4 w-4" /> Invoices
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
       <div className="mt-4 space-y-3">
         {!loading && list.length === 0 && (
-          <div className="rounded-sm border border-border bg-card py-10 text-center text-sm text-muted-foreground">
-            No orders match your search.
+          <div className="rounded-[3px] border border-border bg-card py-10 text-center text-sm text-muted-foreground">
+            {todayOnly && orders.length === 0
+              ? "No orders today yet."
+              : "No orders match your search."}
           </div>
         )}
 
@@ -424,7 +561,7 @@ export default function AdminOrders() {
           return (
             <div
               key={o.Orderkey}
-              className="overflow-hidden rounded-sm border border-border bg-card shadow-[var(--shadow-card)]"
+              className={`overflow-hidden rounded-[3px] border border-l-[6px] border-border bg-card shadow-[var(--shadow-card)] ${statusEdge[o.Status]}`}
             >
               <div
                 role="button"
@@ -433,11 +570,23 @@ export default function AdminOrders() {
                 onKeyDown={(e) => e.key === "Enter" && toggleOrder(o)}
                 className="flex w-full cursor-pointer flex-wrap items-center justify-between gap-3 px-4 py-3.5 text-left"
               >
-                <div className="flex flex-wrap items-center gap-x-6 gap-y-1">
-                  <div>
-                    <p className="text-label text-muted-foreground">Order #</p>
-                    <p className="flex items-center gap-1.5 text-sm font-semibold text-primary">
+                <div className="grid w-full grid-cols-2 gap-x-4 gap-y-3 sm:flex sm:w-auto sm:flex-wrap sm:items-start sm:gap-x-7">
+                  <div className="col-span-2 min-w-0">
+                    <p className="text-xs font-bold uppercase tracking-wide text-indigo-700">
+                      Order #
+                    </p>
+                    <p className="flex items-center gap-1.5 text-[15px] font-bold text-indigo-900">
+                      <input
+                        type="checkbox"
+                        aria-label={`Select order ${o.OrderNumber}`}
+                        checked={ticked.has(o.Orderkey)}
+                        onChange={() => toggleTick(o.Orderkey)}
+                        onClick={(e) => e.stopPropagation()}
+                        onKeyDown={(e) => e.stopPropagation()}
+                        className="h-5 w-5 shrink-0 accent-indigo-900"
+                      />
                       {o.OrderNumber}
+                      <CopyButton text={o.OrderNumber} label="Copy order number" />
                       {isToday(o.CreatedOn) && (
                         <span className="rounded-full bg-primary px-1.5 py-0.5 text-[9px] font-bold uppercase text-primary-foreground">
                           New
@@ -446,30 +595,116 @@ export default function AdminOrders() {
                     </p>
                   </div>
                   <div>
-                    <p className="text-label text-muted-foreground">Customer</p>
-                    <p className="text-sm font-semibold">{o.ShippingName ?? "—"}</p>
+                    <p className="text-xs font-bold uppercase tracking-wide text-pink-700">
+                      Customer
+                    </p>
+                    <p className="text-[15px] font-bold">{o.ShippingName ?? "—"}</p>
                   </div>
+                  {o.ShippingPhone && (
+                    <div>
+                      <p className="text-xs font-bold uppercase tracking-wide text-teal-700">
+                        Phone
+                      </p>
+                      <a
+                        href={`https://wa.me/${o.ShippingPhone.replace(/\D/g, "").replace(/^(\d{10})$/, "91$1")}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        onClick={(e) => e.stopPropagation()}
+                        onKeyDown={(e) => e.stopPropagation()}
+                        className="flex items-center gap-1.5 text-[15px] font-bold text-teal-700"
+                      >
+                        {o.ShippingPhone}
+                        <span className="grid h-5 w-5 place-items-center rounded-[3px] bg-[#25D366] text-white">
+                          <WhatsAppIcon className="h-3 w-3" />
+                        </span>
+                      </a>
+                    </div>
+                  )}
+                  {emails[o.UserKeyRef ?? ""] && (
+                    <div className="col-span-2 min-w-0">
+                      <p className="text-xs font-bold uppercase tracking-wide text-blue-700">
+                        Email
+                      </p>
+                      <a
+                        href={`mailto:${emails[o.UserKeyRef ?? ""]}`}
+                        onClick={(e) => e.stopPropagation()}
+                        onKeyDown={(e) => e.stopPropagation()}
+                        className="break-all text-[15px] font-bold text-blue-700 hover:underline"
+                      >
+                        {emails[o.UserKeyRef ?? ""]}
+                      </a>
+                    </div>
+                  )}
                   <div>
-                    <p className="text-label text-muted-foreground">Amount</p>
-                    <p className="text-sm font-semibold">{inr(Number(o.Total))}</p>
+                    <p className="text-xs font-bold uppercase tracking-wide text-cyan-700">
+                      Amount
+                    </p>
+                    <p className="text-lg font-extrabold">{inr(Number(o.Total))}</p>
                   </div>
-                  <div>
-                    <p className="text-label text-muted-foreground">Date</p>
-                    <p className="text-sm font-semibold">
-                      {new Date(o.CreatedOn).toLocaleDateString("en-IN")}
+                  <div className="col-span-2 min-w-0">
+                    <p className="text-xs font-bold uppercase tracking-wide text-violet-700">
+                      Date
+                    </p>
+                    <p className="rounded-[3px] bg-violet-100 px-2 text-[15px] font-bold text-violet-900">
+                      {new Date(o.CreatedOn).toLocaleString("en-IN", {
+                        dateStyle: "medium",
+                        timeStyle: "short",
+                      })}
                     </p>
                   </div>
+                  <div className="col-span-2 min-w-0">
+                    <p className="text-xs font-bold uppercase tracking-wide text-emerald-700">
+                      Payment ID
+                    </p>
+                    {o.RazorpayPaymentId ? (
+                      <p className="flex items-center gap-1.5 break-all font-mono text-[15px] font-semibold">
+                        {o.RazorpayPaymentId}
+                        <CopyButton text={o.RazorpayPaymentId} label="Copy payment ID" />
+                      </p>
+                    ) : (
+                      <p className="text-[15px] text-muted-foreground">Not paid yet</p>
+                    )}
+                  </div>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
                   <span
-                    className={`rounded-full px-2.5 py-1 text-[11px] font-semibold uppercase ${statusStyles[o.Status]}`}
+                    className={`rounded-[3px] px-2.5 py-1 text-xs font-bold uppercase ${statusStyles[o.Status]}`}
                   >
                     {o.Status}
                   </span>
                   {o.PaymentStatus && (
-                    <span className="rounded-full bg-muted px-2.5 py-1 text-[11px] font-semibold uppercase text-muted-foreground">
+                    <span
+                      className={`rounded-[3px] px-2.5 py-1 text-xs font-bold uppercase ${
+                        o.PaymentStatus.toLowerCase() === "paid"
+                          ? "bg-emerald-600 text-white"
+                          : "bg-orange-500 text-white"
+                      }`}
+                    >
                       {o.PaymentStatus}
                     </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      print("slips", [o]);
+                    }}
+                    onKeyDown={(e) => e.stopPropagation()}
+                    className="flex h-9 items-center gap-1.5 rounded-[3px] bg-violet-700 px-3 text-xs font-bold text-white"
+                  >
+                    <Printer className="h-4 w-4" /> Slip
+                  </button>
+                  {o.ShippingPhone && (
+                    <a
+                      href={whatsappUrl(o.ShippingPhone, statusMessage(o))}
+                      target="_blank"
+                      rel="noreferrer"
+                      onClick={(e) => e.stopPropagation()}
+                      onKeyDown={(e) => e.stopPropagation()}
+                      className="flex h-9 items-center gap-1.5 rounded-[3px] bg-[#128C7E] px-3 text-xs font-bold text-white"
+                    >
+                      <WhatsAppIcon className="h-4 w-4" /> Send status
+                    </a>
                   )}
                   <button
                     type="button"
@@ -478,7 +713,7 @@ export default function AdminOrders() {
                       e.stopPropagation();
                       openInvoice(o);
                     }}
-                    className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-border text-primary hover:bg-accent"
+                    className="grid ml-auto h-9 w-9 shrink-0 sm:ml-0 place-items-center rounded-[3px] bg-indigo-900 text-white hover:bg-indigo-800"
                   >
                     <FileText className="h-3.5 w-3.5" />
                   </button>
@@ -487,9 +722,11 @@ export default function AdminOrders() {
                   />
                 </div>
                 {o.ShippingAddress && (
-                  <div className="w-full">
-                    <p className="text-label text-muted-foreground">Address</p>
-                    <p className="line-clamp-2 text-sm">{o.ShippingAddress}</p>
+                  <div className="w-full rounded-[3px] border border-amber-300 bg-amber-50 px-3 py-2">
+                    <p className="text-xs font-bold uppercase tracking-wide text-amber-800">
+                      Address
+                    </p>
+                    <p className="text-[15px] font-medium leading-snug">{o.ShippingAddress}</p>
                   </div>
                 )}
               </div>
@@ -497,14 +734,14 @@ export default function AdminOrders() {
               {expanded && (
                 <div className="border-t border-border p-4">
                   <div>
-                    <p className="text-label mb-2 text-muted-foreground">Update Order Status</p>
+                    <p className="text-label mb-2 text-emerald-800">Update Order Status</p>
                     <div className="flex flex-wrap gap-2">
                       {editableStatuses.map((s) => (
                         <button
                           key={s}
                           disabled={updatingStatus}
                           onClick={() => updateStatus(o, s)}
-                          className={`rounded-lg border px-3 py-1.5 text-[11px] font-semibold uppercase disabled:opacity-60 ${
+                          className={`rounded-[3px] border px-3 py-1.5 text-[11px] font-semibold uppercase disabled:opacity-60 ${
                             o.Status === s
                               ? "border-primary bg-primary text-primary-foreground"
                               : "border-border bg-background text-muted-foreground hover:border-primary/50"
@@ -520,7 +757,7 @@ export default function AdminOrders() {
                   </div>
 
                   {o.ShippingAddress && (
-                    <div className="text-caption mt-4 rounded-xl bg-muted/50 p-3 text-muted-foreground">
+                    <div className="text-caption mt-4 rounded-[3px] border border-amber-300 bg-amber-50 p-3">
                       <p className="font-semibold text-primary">
                         {o.ShippingName} · {o.ShippingPhone}
                       </p>
@@ -528,8 +765,8 @@ export default function AdminOrders() {
                     </div>
                   )}
 
-                  <div className="mt-4 rounded-xl border border-border p-3">
-                    <p className="text-label mb-2 text-muted-foreground">Tracking &amp; Courier</p>
+                  <div className="mt-4 rounded-[3px] border border-violet-300 bg-violet-50 p-3">
+                    <p className="text-label mb-2 text-violet-800">Tracking &amp; Courier</p>
                     <div className="grid gap-3 sm:grid-cols-2">
                       <label className="block">
                         <span className="text-caption mb-1 block text-muted-foreground">
@@ -539,7 +776,7 @@ export default function AdminOrders() {
                           value={draftCourier}
                           onChange={(e) => setDraftCourier(e.target.value)}
                           placeholder="e.g. BlueDart"
-                          className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none focus:border-primary"
+                          className="w-full rounded-[3px] border border-border bg-background px-3 py-2 text-sm outline-none focus:border-primary"
                         />
                       </label>
                       <label className="block">
@@ -550,7 +787,7 @@ export default function AdminOrders() {
                           value={draftTracking}
                           onChange={(e) => setDraftTracking(e.target.value)}
                           placeholder="e.g. SF123456789IN"
-                          className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none focus:border-primary"
+                          className="w-full rounded-[3px] border border-border bg-background px-3 py-2 text-sm outline-none focus:border-primary"
                         />
                       </label>
                     </div>
@@ -559,7 +796,7 @@ export default function AdminOrders() {
                         Courier Bill (image or PDF)
                       </span>
                       <div className="flex flex-wrap items-center gap-3">
-                        <label className="inline-flex cursor-pointer items-center gap-2 rounded-sm border border-dashed border-border px-3 py-2 text-sm font-semibold text-primary hover:bg-accent">
+                        <label className="inline-flex cursor-pointer items-center gap-2 rounded-[3px] border border-dashed border-border px-3 py-2 text-sm font-semibold text-primary hover:bg-accent">
                           <Upload className="h-4 w-4" />
                           {uploadingBill
                             ? "Uploading…"
@@ -593,7 +830,7 @@ export default function AdminOrders() {
                                 <img
                                   src={fileUrl(draftBill)}
                                   alt="Courier bill"
-                                  className="h-16 w-16 rounded-sm border border-border object-cover"
+                                  className="h-16 w-16 rounded-[3px] border border-border object-cover"
                                 />
                               </a>
                             )}
@@ -620,17 +857,17 @@ export default function AdminOrders() {
                   </div>
 
                   <div className="mt-4">
-                    <p className="text-label mb-2 text-muted-foreground">Items Ordered</p>
+                    <p className="text-label mb-2 text-emerald-800">Items Ordered</p>
                     <ul className="space-y-2">
                       {items.map((item, i) => (
                         <li
                           key={i}
-                          className="flex items-center gap-3 rounded-xl border border-border p-2.5"
+                          className="flex items-center gap-3 rounded-[3px] border border-emerald-300 bg-emerald-50 p-2.5"
                         >
                           <img
                             src={item.ProductImagePath ?? ""}
                             alt={item.ProductName}
-                            className="h-11 w-11 shrink-0 rounded-lg object-cover"
+                            className="h-11 w-11 shrink-0 rounded-[3px] object-cover"
                           />
                           <div className="min-w-0 flex-1">
                             <p className="truncate text-sm font-semibold">{item.ProductName}</p>
@@ -664,7 +901,7 @@ export default function AdminOrders() {
               aria-label="Previous page"
               onClick={() => setPage((p) => Math.max(1, p - 1))}
               disabled={page === 1}
-              className="grid h-8 w-8 place-items-center rounded-lg border border-border text-primary disabled:opacity-40"
+              className="grid h-8 w-8 place-items-center rounded-[3px] border border-border text-primary disabled:opacity-40"
             >
               <ChevronLeft className="h-4 w-4" />
             </button>
@@ -675,7 +912,7 @@ export default function AdminOrders() {
               aria-label="Next page"
               onClick={() => setPage((p) => Math.min(pageCount, p + 1))}
               disabled={page === pageCount}
-              className="grid h-8 w-8 place-items-center rounded-lg border border-border text-primary disabled:opacity-40"
+              className="grid h-8 w-8 place-items-center rounded-[3px] border border-border text-primary disabled:opacity-40"
             >
               <ChevronRight className="h-4 w-4" />
             </button>
@@ -688,7 +925,7 @@ export default function AdminOrders() {
           <div className="mx-auto max-w-2xl print:max-w-none">
             <button
               onClick={() => setInvoiceFor(null)}
-              className="mb-3 ml-auto flex items-center gap-1.5 rounded-lg bg-card px-3 py-1.5 text-xs font-semibold text-primary shadow-[var(--shadow-card)] print:hidden"
+              className="mb-3 ml-auto flex items-center gap-1.5 rounded-[3px] bg-card px-3 py-1.5 text-xs font-semibold text-primary shadow-[var(--shadow-card)] print:hidden"
             >
               <X className="h-3.5 w-3.5" /> Close
             </button>
