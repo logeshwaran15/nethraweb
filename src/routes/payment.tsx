@@ -21,6 +21,7 @@ import { payWithRazorpay } from "@/lib/razorpay";
 import { useCheckoutOptions } from "@/lib/checkout-options";
 import { buildWhatsappOrderUrl } from "@/lib/whatsapp-order";
 import { WhatsAppIcon } from "@/components/shop/WhatsAppIcon";
+import { playOrderSound } from "@/lib/tap-sound";
 
 export default function PaymentPage() {
   const navigate = useNavigate();
@@ -88,6 +89,7 @@ export default function PaymentPage() {
       });
       if (tab) tab.location.href = url;
       else window.open(url, "_blank");
+      playOrderSound();
       navigate(`/order-success?order=${order.orderKey}`);
     } catch (err) {
       tab?.close();
@@ -113,6 +115,7 @@ export default function PaymentPage() {
         razorpayOrderId: razorpayPayment.razorpayOrderId,
         razorpayPaymentId: razorpayPayment.razorpayPaymentId,
       });
+      playOrderSound();
       navigate(`/order-success?order=${order.orderKey}`);
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Failed to place order", "error");

@@ -26,6 +26,7 @@ import { useShop } from "@/lib/shop-store";
 import { useAuth } from "@/lib/auth-store";
 import { Chatbot } from "./Chatbot";
 import { SantaCap, Snowfall } from "./ChristmasDecor";
+import { playTapSound } from "@/lib/tap-sound";
 
 type AnnouncementRow = {
   Message: string;
@@ -466,6 +467,7 @@ export function BottomNav() {
               <Link
                 to={to}
                 aria-current={active ? "page" : undefined}
+                onClick={() => playTapSound(to)}
                 className={`flex flex-col items-center gap-0.5 py-1.5 text-[11px] transition-transform active:scale-90 ${
                   active ? "font-bold text-primary" : "font-medium text-muted-foreground"
                 }`}
