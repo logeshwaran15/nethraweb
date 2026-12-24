@@ -25,6 +25,7 @@ import { useCatalog } from "@/lib/catalog-store";
 import { useShop } from "@/lib/shop-store";
 import { useAuth } from "@/lib/auth-store";
 import { Chatbot } from "./Chatbot";
+import { SantaCap, Snowfall } from "./ChristmasDecor";
 
 type AnnouncementRow = {
   Message: string;
@@ -213,11 +214,11 @@ export function TopBar({
             <ChevronLeft className="h-5 w-5" />
           </button>
         ) : (
-          <Link
-            to="/"
-            className="grid h-11 w-11 shrink-0 place-items-center overflow-hidden rounded-full bg-[#FFE4E8] shadow-[0_0_0_1.5px_rgba(201,163,74,0.55)]"
-          >
-            <img src={logo} alt="Nethra's" className="h-full w-full object-cover" />
+          <Link to="/" className="relative shrink-0">
+            <span className="grid h-11 w-11 place-items-center overflow-hidden rounded-full bg-[#FFE4E8] shadow-[0_0_0_1.5px_rgba(201,163,74,0.55)]">
+              <img src={logo} alt="Nethra's" className="h-full w-full object-cover" />
+            </span>
+            <SantaCap />
           </Link>
         )}
 
@@ -289,8 +290,11 @@ export function TopBar({
       {/* Desktop header: logo, inline nav, search, icons */}
       <div className="mx-auto hidden max-w-[1500px] items-center gap-6 px-8 py-3.5 min-[1560px]:px-0 md:flex">
         <Link to="/" className="flex shrink-0 items-center gap-3">
-          <span className="grid h-14 w-14 place-items-center overflow-hidden rounded-full bg-[#FFE4E8] shadow-[0_0_0_1.5px_rgba(201,163,74,0.55)]">
-            <img src={logo} alt="Nethra's" className="h-full w-full object-cover" />
+          <span className="relative">
+            <span className="grid h-14 w-14 place-items-center overflow-hidden rounded-full bg-[#FFE4E8] shadow-[0_0_0_1.5px_rgba(201,163,74,0.55)]">
+              <img src={logo} alt="Nethra's" className="h-full w-full object-cover" />
+            </span>
+            <SantaCap className="!w-10" />
           </span>
           <span className="leading-tight">
             <span className="block font-display text-xl font-semibold text-primary">
@@ -506,11 +510,14 @@ function Footer() {
       <div className="mx-auto grid max-w-[1440px] grid-cols-4 gap-8 px-8 py-12">
         <div>
           <div className="flex items-center gap-3">
-            <img
-              src={logo}
-              alt="Nethra's"
-              className="h-14 w-14 rounded-full bg-[#FFE4E8] object-cover shadow-[0_0_0_1.5px_rgba(201,163,74,0.55)]"
-            />
+            <span className="relative">
+              <img
+                src={logo}
+                alt="Nethra's"
+                className="h-14 w-14 rounded-full bg-[#FFE4E8] object-cover shadow-[0_0_0_1.5px_rgba(201,163,74,0.55)]"
+              />
+              <SantaCap className="!w-10" />
+            </span>
             <p className="font-display text-xl font-semibold text-primary">Nethra&apos;s</p>
           </div>
           <p className="mt-3 text-sm text-muted-foreground">
@@ -665,6 +672,7 @@ export function Screen({
       <Footer />
       {!hideNav && <BottomNav />}
       <Chatbot />
+      <Snowfall />
     </div>
   );
 }
