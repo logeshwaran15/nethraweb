@@ -33,8 +33,25 @@ import { WhatsAppIcon } from "@/components/shop/WhatsAppIcon";
 import { NEW_ORDER_EVENT } from "@/lib/order-alerts";
 import { exportOrders, printOrders, statusMessage, whatsappUrl } from "@/lib/order-tools";
 
-const statuses = ["All", "Processing", "Shipped", "Delivered", "Cancelled"] as const;
-type OrderStatus = Exclude<(typeof statuses)[number], "All">;
+// "Pending" filters by payment; the rest are order statuses
+const statuses = ["All", "Pending", "Processing", "Shipped", "Delivered", "Cancelled"] as const;
+type OrderStatus = Exclude<(typeof statuses)[number], "All" | "Pending">;
+
+const filterStyles: Record<(typeof statuses)[number], { label: string; on: string }> = {
+  All: { label: "All", on: "border-[#7b1426] bg-[#7b1426]" },
+  Pending: { label: "Payment pending", on: "border-orange-600 bg-orange-600" },
+  Processing: { label: "Processing", on: "border-amber-600 bg-amber-600" },
+  Shipped: { label: "Shipped", on: "border-blue-700 bg-blue-700" },
+  Delivered: { label: "Delivered", on: "border-emerald-700 bg-emerald-700" },
+  Cancelled: { label: "Cancelled", on: "border-red-600 bg-red-600" },
+};
+
+const matchesFilter = (o: OrderRow, filter: (typeof statuses)[number]) => {
+  if (filter === "All") return true;
+  if (filter === "Pending")
+    return o.PaymentStatus?.toLowerCase() === "pending" && o.Status !== "Cancelled";
+  return o.Status === filter;
+};
 // left edge of each order card shows its status at a glance
 const statusEdge: Record<OrderStatus, string> = {
   Processing: "border-l-amber-500",
@@ -193,11 +210,9 @@ export default function AdminOrders({ todayOnly = false }: { todayOnly?: boolean
 
   const isToday = (iso: string) => new Date(iso).toDateString() === new Date().toDateString();
 
-  const todaysRevenue = useMemo(
-    () =>
-      orders
-        .filter((o) => isToday(o.CreatedOn) && o.Status !== "Cancelled")
-        .reduce((s, o) => s + Number(o.Total), 0),
+  // "orders" already holds only today's orders on the Today page
+  const revenue = useMemo(
+    () => orders.filter((o) => o.Status !== "Cancelled").reduce((s, o) => s + Number(o.Total), 0),
     [orders],
   );
 
@@ -224,8 +239,8 @@ export default function AdminOrders({ todayOnly = false }: { todayOnly?: boolean
       color: "bg-[#7b1426]",
     },
     {
-      label: "Today's Revenue",
-      value: inr(todaysRevenue),
+      label: todayOnly ? "Today's Revenue" : "Total Revenue",
+      value: inr(revenue),
       icon: IndianRupee,
       active: false,
       onClick: () => {},
@@ -268,7 +283,7 @@ export default function AdminOrders({ todayOnly = false }: { todayOnly?: boolean
   const list = useMemo(
     () =>
       orders.filter((o) => {
-        if (status !== "All" && o.Status !== status) return false;
+        if (!matchesFilter(o, status)) return false;
         if (query && !o.OrderNumber.toLowerCase().includes(query.toLowerCase())) return false;
         const created = new Date(o.CreatedOn);
         if (dateFrom && created < new Date(dateFrom)) return false;
@@ -440,8 +455,8 @@ export default function AdminOrders({ todayOnly = false }: { todayOnly?: boolean
         ))}
       </div>
 
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
-        <div className="relative flex-1">
+      <div className="flex flex-col gap-3 lg:flex-row lg:flex-wrap lg:items-center">
+        <div className="relative w-full lg:w-56 lg:shrink-0">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <input
             value={query}
@@ -450,17 +465,28 @@ export default function AdminOrders({ todayOnly = false }: { todayOnly?: boolean
             className="w-full rounded-[3px] border border-border bg-card py-2.5 pl-9 pr-3 text-sm outline-none focus:ring-2 focus:ring-ring/40"
           />
         </div>
-        <select
-          value={status}
-          onChange={(e) => setStatus(e.target.value as (typeof statuses)[number])}
-          className="rounded-[3px] border border-border bg-card px-3 py-2.5 text-sm outline-none"
-        >
-          {statuses.map((s) => (
-            <option key={s} value={s}>
-              {s === "All" ? "All Status" : s}
-            </option>
+        <div className="flex flex-1 flex-wrap items-center gap-1.5">
+          {statuses.map((key) => (
+            <button
+              key={key}
+              type="button"
+              aria-pressed={status === key}
+              onClick={() => setStatus(key)}
+              className={`flex h-9 items-center gap-1.5 rounded-[3px] border px-3 text-xs font-bold ${
+                status === key
+                  ? `text-white ${filterStyles[key].on}`
+                  : "border-border bg-card text-muted-foreground hover:bg-accent"
+              }`}
+            >
+              {filterStyles[key].label}
+              <span
+                className={`rounded-full px-1.5 text-[11px] ${status === key ? "bg-white/25" : "bg-muted"}`}
+              >
+                {orders.filter((o) => matchesFilter(o, key)).length}
+              </span>
+            </button>
           ))}
-        </select>
+        </div>
         {!todayOnly && (
           <DateRangePicker
             from={dateFrom}

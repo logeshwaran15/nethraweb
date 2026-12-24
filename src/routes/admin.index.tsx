@@ -1,6 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import {
+  Area,
+  AreaChart,
+  CartesianGrid,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
 import { IndianRupee, Package, ShoppingBag, TrendingUp, AlertTriangle } from "lucide-react";
 import { AdminLayout } from "@/components/admin/AdminLayout";
 import { useAdmin } from "@/lib/admin-store";
@@ -15,7 +23,52 @@ type OrderRow = {
   CreatedOn: string;
 };
 
-const DAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const PERIODS = {
+  week: { button: "Week", title: "Sales this week", note: "Day wise, last 7 days" },
+  month: { button: "Month", title: "Sales by month", note: "Month wise, last 12 months" },
+  year: { button: "Year", title: "Sales by year", note: "Year wise" },
+} as const;
+type Period = keyof typeof PERIODS;
+
+type Slot = { key: string; label: string; value: number; orders: number };
+
+/** Which bar of the chart a date belongs to. */
+function slotKey(d: Date, period: Period) {
+  if (period === "year") return String(d.getFullYear());
+  if (period === "month") return `${d.getFullYear()}-${d.getMonth()}`;
+  return d.toDateString();
+}
+
+/** Empty slots ending with the current day, month or year, oldest first. */
+function emptySlots(period: Period, firstYear: number): Slot[] {
+  const now = new Date();
+  // always at least two years, so there is something to compare with
+  const count =
+    period === "week"
+      ? 7
+      : period === "month"
+        ? 12
+        : Math.max(2, now.getFullYear() - firstYear + 1);
+
+  return Array.from({ length: count }, (_, i) => {
+    const back = count - 1 - i;
+    const d =
+      period === "week"
+        ? new Date(now.getFullYear(), now.getMonth(), now.getDate() - back)
+        : period === "month"
+          ? new Date(now.getFullYear(), now.getMonth() - back, 1)
+          : new Date(now.getFullYear() - back, 0, 1);
+    const label =
+      period === "week"
+        ? back === 0
+          ? "Today"
+          : d.toLocaleDateString("en-IN", { weekday: "short", day: "numeric" })
+        : period === "month"
+          ? d.toLocaleDateString("en-IN", { month: "short", year: "2-digit" })
+          : String(d.getFullYear());
+    return { key: slotKey(d, period), label, value: 0, orders: 0 };
+  });
+}
 
 const KPI_TONES = [
   {
@@ -54,37 +107,36 @@ export default function AdminDashboard() {
       .catch(() => setOrders([]));
   }, []);
 
-  const revenue = useMemo(() => (orders ?? []).reduce((s, o) => s + Number(o.Total), 0), [orders]);
+  // cancelled orders bring in no money
+  const sold = useMemo(() => (orders ?? []).filter((o) => o.Status !== "Cancelled"), [orders]);
+  const revenue = sold.reduce((s, o) => s + Number(o.Total), 0);
   const pending = (orders ?? []).filter((o) => o.Status === "Processing").length;
   const lowStock = products.filter((p) => p.stock <= 8);
 
-  // Last 7 calendar days ending today, oldest first.
-  const salesByDay = useMemo(() => {
-    const days = Array.from({ length: 7 }, (_, i) => {
-      const d = new Date();
-      d.setHours(0, 0, 0, 0);
-      d.setDate(d.getDate() - (6 - i));
-      return {
-        key: d.toDateString(),
-        day: i === 6 ? "Today" : `${DAY_LABELS[d.getDay()]} ${d.getDate()}`,
-        value: 0,
-        orders: 0,
-      };
-    });
-    for (const o of orders ?? []) {
-      const created = new Date(o.CreatedOn.replace(" ", "T"));
-      const slot = days.find((d) => d.key === created.toDateString());
+  const [period, setPeriod] = useState<Period>("week");
+  const sales = useMemo(() => {
+    const dated = sold.map((o) => ({
+      created: new Date(o.CreatedOn.replace(" ", "T")),
+      total: Number(o.Total),
+    }));
+    const firstYear = Math.min(
+      new Date().getFullYear(),
+      ...dated.map((o) => o.created.getFullYear()),
+    );
+    const slots = emptySlots(period, firstYear);
+    for (const o of dated) {
+      const slot = slots.find((x) => x.key === slotKey(o.created, period));
       if (slot) {
-        slot.value += Number(o.Total);
+        slot.value += o.total;
         slot.orders += 1;
       }
     }
-    return days;
-  }, [orders]);
+    return slots;
+  }, [sold, period]);
 
   const loading = orders === null;
-  const weekTotal = salesByDay.reduce((s, d) => s + d.value, 0);
-  const weekOrders = salesByDay.reduce((s, d) => s + d.orders, 0);
+  const periodTotal = sales.reduce((s, d) => s + d.value, 0);
+  const periodOrders = sales.reduce((s, d) => s + d.orders, 0);
 
   const stats = [
     {
@@ -151,28 +203,45 @@ export default function AdminDashboard() {
 
       <div className="mt-4 grid gap-4 lg:grid-cols-3">
         <div className="rounded-2xl border border-border bg-card p-4 shadow-[var(--shadow-card)] lg:col-span-2">
-          <div className="flex items-start justify-between gap-3">
+          <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h2 className="text-sm font-bold">Sales this week</h2>
-              <p className="text-[11px] text-muted-foreground">Revenue over the last 7 days</p>
+              <h2 className="text-sm font-bold">{PERIODS[period].title}</h2>
+              <p className="text-[11px] text-muted-foreground">{PERIODS[period].note}</p>
+            </div>
+            <div className="ml-auto flex gap-1 rounded-md border border-border bg-muted/50 p-1">
+              {(Object.keys(PERIODS) as Period[]).map((key) => (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={period === key}
+                  onClick={() => setPeriod(key)}
+                  className={`rounded px-3 py-1 text-xs font-bold ${
+                    period === key
+                      ? "bg-primary text-primary-foreground"
+                      : "text-muted-foreground hover:bg-accent"
+                  }`}
+                >
+                  {PERIODS[key].button}
+                </button>
+              ))}
             </div>
             {!loading && (
               <div className="text-right">
                 <p className="font-sans text-xl font-extrabold leading-tight text-primary">
-                  {inr(weekTotal)}
+                  {inr(periodTotal)}
                 </p>
-                <p className="text-[11px] text-muted-foreground">{weekOrders} orders</p>
+                <p className="text-[11px] text-muted-foreground">{periodOrders} orders</p>
               </div>
             )}
           </div>
           {loading ? (
             <p className="mt-5 text-xs text-muted-foreground">Loading…</p>
-          ) : weekTotal === 0 ? (
-            <p className="mt-5 text-xs text-muted-foreground">No sales in the last 7 days.</p>
+          ) : periodTotal === 0 ? (
+            <p className="mt-5 text-xs text-muted-foreground">No sales in this period.</p>
           ) : (
             <div className="mt-4 h-52 w-full">
               <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={salesByDay} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+                <AreaChart data={sales} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
                   <defs>
                     <linearGradient id="salesFill" x1="0" y1="0" x2="0" y2="1">
                       <stop offset="0%" stopColor="var(--primary)" stopOpacity={0.35} />
@@ -181,7 +250,7 @@ export default function AdminDashboard() {
                   </defs>
                   <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border)" />
                   <XAxis
-                    dataKey="day"
+                    dataKey="label"
                     tickLine={false}
                     axisLine={false}
                     tick={{ fontSize: 11, fill: "var(--muted-foreground)" }}

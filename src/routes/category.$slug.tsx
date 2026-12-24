@@ -4,7 +4,7 @@ import { useCatalog } from "@/lib/catalog-store";
 import { Screen } from "@/components/shop/AppChrome";
 import { ProductCard } from "@/components/shop/ProductCard";
 import { ProductGridSkeleton } from "@/components/shop/ProductGridSkeleton";
-import { Reveal } from "@/components/shop/Reveal";
+import { useBatched } from "@/lib/use-batched";
 
 const sortOptions = ["Popularity", "Price: Low to High", "Newest", "Discount"] as const;
 type SortOption = (typeof sortOptions)[number];
@@ -35,6 +35,8 @@ export default function CategoryPage() {
     }
     return sorted;
   }, [products, slug, sort]);
+
+  const { visible, moreRef } = useBatched(list, `${slug}:${sort}`);
 
   return (
     <Screen title={category?.name ?? "Collection"} back>
@@ -69,13 +71,12 @@ export default function CategoryPage() {
         </div>
       ) : (
         <div className="grid grid-cols-2 gap-3 p-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
-          {list.map((p, i) => (
-            <Reveal key={p.id} index={i}>
-              <ProductCard product={p} />
-            </Reveal>
+          {visible.map((p, i) => (
+            <ProductCard key={p.id} product={p} />
           ))}
         </div>
       )}
+      <div ref={moreRef} />
     </Screen>
   );
 }

@@ -341,7 +341,6 @@ export default function AdminProducts() {
                       )}
                       <div>
                         <p className="font-semibold">{p.name}</p>
-                        <p className="text-[11px] text-muted-foreground">{p.id}</p>
                       </div>
                     </div>
                   </td>

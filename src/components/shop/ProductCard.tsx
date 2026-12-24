@@ -1,11 +1,12 @@
 import { Link, useNavigate } from "react-router-dom";
 import { Heart } from "lucide-react";
-import { useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Product } from "@/lib/catalog";
 import { useShop } from "@/lib/shop-store";
 import { flyToCart } from "@/lib/fly-to-cart";
 import { PriceDisplay } from "./PriceDisplay";
 import { Button } from "@/components/ui/button";
+import { fallBackTo, thumbUrl } from "@/lib/images";
 
 export function ProductCard({ product }: { product: Product }) {
   const { addToCart, wishlist, toggleWishlist } = useShop();
@@ -14,6 +15,12 @@ export function ProductCard({ product }: { product: Product }) {
   const navigate = useNavigate();
   const hasVariants = product.variants.length > 0;
   const outOfStock = product.stock <= 0;
+  const [loaded, setLoaded] = useState(false);
+
+  // a photo already in the browser's cache can finish before onLoad is attached
+  useEffect(() => {
+    if (imgRef.current?.complete) setLoaded(true);
+  }, []);
 
   const handleAddToCart = () => {
     // Products with options need the shopper to pick one first.
@@ -29,17 +36,21 @@ export function ProductCard({ product }: { product: Product }) {
     <div className="group overflow-hidden rounded-2xl border border-border bg-card shadow-[var(--shadow-card)] transition-shadow md:hover:shadow-[var(--shadow-soft)]">
       <div className="relative overflow-hidden">
         <Link to={`/product/${product.id}`} aria-label={product.name}>
-          <div className="relative aspect-square w-full">
+          <div
+            className={`relative aspect-square w-full bg-secondary ${loaded ? "" : "animate-pulse"}`}
+          >
             <img
               ref={imgRef}
-              src={product.image || product.images[0]}
+              src={thumbUrl(product.image || product.images[0] || "")}
+              onLoad={() => setLoaded(true)}
+              onError={fallBackTo(product.image || product.images[0] || "")}
+              decoding="async"
               alt={product.name}
-              loading="lazy"
               width={800}
               height={800}
-              className={`absolute inset-0 h-full w-full object-cover transition-all duration-700 md:group-hover:scale-105 ${
+              className={`absolute inset-0 h-full w-full object-cover transition-all duration-300 md:group-hover:scale-105 ${
                 outOfStock ? "grayscale" : ""
-              }`}
+              } ${loaded ? "opacity-100" : "opacity-0"}`}
             />
           </div>
         </Link>
@@ -66,9 +77,7 @@ export function ProductCard({ product }: { product: Product }) {
         >
           <span className="font-semibold text-foreground">{product.name}</span>
         </Link>
-        {hasVariants && (
-          <p className="text-[11px] text-muted-foreground">From</p>
-        )}
+        {hasVariants && <p className="text-[11px] text-muted-foreground">From</p>}
         <PriceDisplay price={product.price} mrp={product.mrp} size="sm" />
         <Button
           onClick={handleAddToCart}

@@ -8,14 +8,15 @@ import { HeroBanner } from "@/components/shop/HeroBanner";
 import { SectionHeading } from "@/components/shop/SectionHeading";
 import { EmptyState, ErrorState } from "@/components/shop/EmptyState";
 import { ProductGridSkeleton, CategoryChipsSkeleton } from "@/components/shop/ProductGridSkeleton";
-import { Reveal } from "@/components/shop/Reveal";
 import { WelcomeOfferPopup } from "@/components/shop/WelcomeOfferPopup";
 import { Button } from "@/components/ui/button";
+import { useBatched } from "@/lib/use-batched";
 
 export default function HomePage() {
   const { products, categories, loading, error, reload } = useCatalog();
   const bestSellers = products.filter((p) => p.group === "stencils");
   const accessories = products.filter((p) => p.group === "accessories");
+  const shownAccessories = useBatched(accessories, "home", 10);
 
   return (
     <Screen showSearch>
@@ -36,9 +37,7 @@ export default function HomePage() {
             ) : (
               <div className={CATEGORY_GRID}>
                 {categories.map((c, i) => (
-                  <Reveal key={c.slug} index={i}>
-                    <CategoryTile slug={c.slug} name={c.name} image={c.image} />
-                  </Reveal>
+                  <CategoryTile key={c.slug} slug={c.slug} name={c.name} image={c.image} />
                 ))}
               </div>
             )}
@@ -56,10 +55,8 @@ export default function HomePage() {
               />
             ) : (
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 md:gap-6">
-                {bestSellers.slice(0, 4).map((p, i) => (
-                  <Reveal key={p.id} index={i}>
-                    <ProductCard product={p} />
-                  </Reveal>
+                {bestSellers.slice(0, 4).map((p) => (
+                  <ProductCard key={p.id} product={p} />
                 ))}
               </div>
             )}
@@ -77,13 +74,12 @@ export default function HomePage() {
               />
             ) : (
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 md:gap-6">
-                {accessories.map((p, i) => (
-                  <Reveal key={p.id} index={i}>
-                    <ProductCard product={p} />
-                  </Reveal>
+                {shownAccessories.visible.map((p) => (
+                  <ProductCard key={p.id} product={p} />
                 ))}
               </div>
             )}
+            <div ref={shownAccessories.moreRef} />
           </section>
         </>
       )}

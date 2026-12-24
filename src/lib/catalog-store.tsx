@@ -10,28 +10,47 @@ type CatalogState = {
   reload: () => void;
 };
 
+// the last catalogue seen, so a returning shopper sees products at once
+const CACHE_KEY = "nethras_catalog_v1";
+
+function readCache(): { products: Product[]; categories: Category[] } | null {
+  try {
+    const saved = JSON.parse(localStorage.getItem(CACHE_KEY) ?? "null");
+    return Array.isArray(saved?.products) && Array.isArray(saved?.categories) ? saved : null;
+  } catch {
+    return null;
+  }
+}
+
 const CatalogContext = createContext<CatalogState | null>(null);
 
 export function CatalogProvider({ children }: { children: ReactNode }) {
-  const [products, setProducts] = useState<Product[]>([]);
-  const [categories, setCategories] = useState<Category[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [cached] = useState(readCache);
+  const [products, setProducts] = useState<Product[]>(cached?.products ?? []);
+  const [categories, setCategories] = useState<Category[]>(cached?.categories ?? []);
+  const [loading, setLoading] = useState(!cached);
   const [error, setError] = useState(false);
 
   const load = useCallback(() => {
-    setLoading(true);
+    // with a saved copy on screen, the fresh one is fetched quietly
+    setLoading(!cached);
     setError(false);
     Promise.all([fetchProducts(), fetchCategories()])
       .then(([p, c]) => {
         setProducts(p);
         setCategories(c);
+        try {
+          localStorage.setItem(CACHE_KEY, JSON.stringify({ products: p, categories: c }));
+        } catch {
+          // storage full or blocked: the shop still works, just without the saved copy
+        }
       })
       .catch((err) => {
         console.error("Failed to load catalog:", err);
-        setError(true);
+        setError(!cached);
       })
       .finally(() => setLoading(false));
-  }, []);
+  }, [cached]);
 
   useEffect(() => {
     load();

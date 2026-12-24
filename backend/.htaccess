@@ -4,3 +4,14 @@
 RewriteEngine On
 RewriteCond %{HTTP:Authorization} ^(.*)
 RewriteRule .* - [E=HTTP_AUTHORIZATION:%1]
+
+# Uploaded photos get a new random name each time, so browsers can keep them.
+<IfModule mod_headers.c>
+  <FilesMatch "\.(jpe?g|png|webp|gif)$">
+    Header set Cache-Control "public, max-age=2592000"
+  </FilesMatch>
+</IfModule>
+# Compress API responses (the product list shrinks to a fraction).
+<IfModule mod_deflate.c>
+  AddOutputFilterByType DEFLATE application/json
+</IfModule>

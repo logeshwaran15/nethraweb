@@ -8,7 +8,7 @@ import { CategoryTile, CATEGORY_GRID } from "@/components/shop/CategoryTile";
 import { SectionHeading } from "@/components/shop/SectionHeading";
 import { EmptyState, ErrorState } from "@/components/shop/EmptyState";
 import { ProductGridSkeleton } from "@/components/shop/ProductGridSkeleton";
-import { Reveal } from "@/components/shop/Reveal";
+import { useBatched } from "@/lib/use-batched";
 
 export default function CategoriesPage() {
   const { categories, products, loading, error, reload } = useCatalog();
@@ -22,6 +22,9 @@ export default function CategoriesPage() {
       (p) => p.name.toLowerCase().includes(q) || p.tagline.toLowerCase().includes(q),
     );
   }, [products, query]);
+
+  const found = useBatched(results, query);
+  const all = useBatched(products, "all");
 
   if (query) {
     return (
@@ -49,13 +52,12 @@ export default function CategoriesPage() {
             />
           ) : (
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
-              {results.map((p, i) => (
-                <Reveal key={p.id} index={i}>
-                  <ProductCard product={p} />
-                </Reveal>
+              {found.visible.map((p, i) => (
+                <ProductCard key={p.id} product={p} />
               ))}
             </div>
           )}
+          <div ref={found.moreRef} />
           <button
             onClick={() => setSearchParams({})}
             className="mt-4 text-caption font-semibold text-primary underline"
@@ -70,17 +72,12 @@ export default function CategoriesPage() {
   return (
     <Screen title="Shop" showSearch>
       <div className="px-4 py-5">
-        <SectionHeading
-          title="Mehandi Stencils"
-          subtitle="Premium stencils for every look"
-        />
+        <SectionHeading title="Mehandi Stencils" subtitle="Premium stencils for every look" />
         <div className={CATEGORY_GRID}>
           {categories
             .filter((c) => c.group === "stencils")
             .map((c, i) => (
-              <Reveal key={c.slug} index={i}>
-                <CategoryTile slug={c.slug} name={c.name} image={c.image} />
-              </Reveal>
+              <CategoryTile key={c.slug} slug={c.slug} name={c.name} image={c.image} />
             ))}
         </div>
 
@@ -91,9 +88,7 @@ export default function CategoriesPage() {
           {categories
             .filter((c) => c.group === "accessories")
             .map((c, i) => (
-              <Reveal key={c.slug} index={i}>
-                <CategoryTile slug={c.slug} name={c.name} image={c.image} />
-              </Reveal>
+              <CategoryTile key={c.slug} slug={c.slug} name={c.name} image={c.image} />
             ))}
         </div>
 
@@ -106,13 +101,12 @@ export default function CategoriesPage() {
           <ErrorState description="Couldn't load products right now." onRetry={reload} />
         ) : (
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
-            {products.map((p, i) => (
-              <Reveal key={p.id} index={i}>
-                <ProductCard product={p} />
-              </Reveal>
+            {all.visible.map((p, i) => (
+              <ProductCard key={p.id} product={p} />
             ))}
           </div>
         )}
+        <div ref={all.moreRef} />
       </div>
     </Screen>
   );
