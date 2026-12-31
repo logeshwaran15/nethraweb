@@ -279,11 +279,6 @@
   animation: cart-bump 350ms ease-in-out;
 }
 
-/* Christmas season page tint, switched on by ChristmasDecor.tsx */
-.christmas {
-  --background: oklch(0.93 0.035 8);
-}
-
 @keyframes petal-fall {
   0% {
     transform: translateY(-10vh) translateX(0) rotate(0deg);

@@ -25,7 +25,7 @@ import { useCatalog } from "@/lib/catalog-store";
 import { useShop } from "@/lib/shop-store";
 import { useAuth } from "@/lib/auth-store";
 import { Chatbot } from "./Chatbot";
-import { SantaCap, Snowfall } from "./ChristmasDecor";
+import { Confetti, NEW_YEAR_GREETING, NEW_YEAR_SEASON, PartyHat } from "./NewYearDecor";
 import { playTapSound } from "@/lib/tap-sound";
 
 type AnnouncementRow = {
@@ -182,7 +182,7 @@ export function TopBar({
 
   const marqueeItems = (keyPrefix: string) => (
     <div className="flex shrink-0 items-center">
-      {announcements.map((msg, i) => (
+      {(NEW_YEAR_SEASON ? [NEW_YEAR_GREETING, ...announcements] : announcements).map((msg, i) => (
         <span
           key={`${keyPrefix}-${i}`}
           className="flex shrink-0 items-center gap-2 whitespace-nowrap px-4 md:px-6"
@@ -219,7 +219,7 @@ export function TopBar({
             <span className="grid h-11 w-11 place-items-center overflow-hidden rounded-full bg-[#FFE4E8] shadow-[0_0_0_1.5px_rgba(201,163,74,0.55)]">
               <img src={logo} alt="Nethra's" className="h-full w-full object-cover" />
             </span>
-            <SantaCap />
+            <PartyHat />
           </Link>
         )}
 
@@ -295,7 +295,7 @@ export function TopBar({
             <span className="grid h-14 w-14 place-items-center overflow-hidden rounded-full bg-[#FFE4E8] shadow-[0_0_0_1.5px_rgba(201,163,74,0.55)]">
               <img src={logo} alt="Nethra's" className="h-full w-full object-cover" />
             </span>
-            <SantaCap className="!w-10" />
+            <PartyHat className="!w-10" />
           </span>
           <span className="leading-tight">
             <span className="block font-display text-xl font-semibold text-primary">
@@ -533,7 +533,7 @@ function Footer() {
                 alt="Nethra's"
                 className="h-14 w-14 rounded-full bg-[#FFE4E8] object-cover shadow-[0_0_0_1.5px_rgba(201,163,74,0.55)]"
               />
-              <SantaCap className="!w-10" />
+              <PartyHat className="!w-10" />
             </span>
             <p className="font-display text-xl font-semibold text-primary">Nethra&apos;s</p>
           </div>
@@ -688,7 +688,7 @@ export function Screen({
       <Footer />
       {!hideNav && <BottomNav />}
       <Chatbot />
-      <Snowfall />
+      <Confetti />
     </div>
   );
 }
